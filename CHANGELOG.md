@@ -1,6 +1,11 @@
 # CHANGELOG
 
-## 2026-12-02 · 控制台风格改版 + 内容更新（未发布，待确认后 push）
+## 2026-12-03 · 控制台风格改版 + 内容更新（已上线，commit fe6a9dd）
+
+### 上线记录
+- 用户确认后推送：fe53474 → **fe6a9dd**（5 文件，+829/-821），`git push` 需 `-c http.sslBackend=openssl -c http.version=HTTP/1.1`（沙箱内 schannel 连接被重置、openssl 首次超时，HTTP/1.1 后成功）
+- 线上验证：https://xwmy13141314.github.io/ 返回新版（themeBtn / jsprint 标记在、旧渐变变量已消失）
+- 二轮调整（用户预览反馈）：数字滚动放慢（900→1900ms + 逐个错开 200ms）；Hero 打字机重做为逐字符输出；打字机移除 prefers-reduced-motion 降级（用户系统关闭动画导致永远看不到打字过程）
 
 ### 改了什么
 - 二轮补充（用户要求增加动态效果，2026-12-03）：
