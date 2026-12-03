@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-03 · 修复：悬停扫线被当成"整页黑带刷新"
+
+- **问题**：用户反馈页面不停有黑色横带从上到下刷，像屏幕刷新故障。根因是终端卡 CRT 扫线 `:hover` + `animation: sweep 1.15s linear infinite`——鼠标停在卡片区不动、滚轮滚动时，卡片从光标下滑过会反复触发 hover，扫线无限循环；亮色主题下淡绿半透明带叠在明亮项目图上呈深色，观感即"黑带"
+- **修复**：整块移除 `.term::after` / `.term:hover::after` / `@keyframes sweep`（index.html），其余动效（打字机/开机日志/逐行打印/ping/数字滚动）不受影响
+- 设计教训：**页面级滚动场景下不要给大块卡片挂无限循环的 hover 动效**——长页面滚动必然造成"光标下的卡片轮播式触发"
+- 附注：用户截图中卡片图上的"大脑图标"浮窗是浏览器 AI 扩展注入的，非站点内容（无头渲染同卡片无此元素）
+
 ## 2026-12-03 · README 增加预览截图
 
 - 新增 `docs/screenshots/`：preview-dark-hero.png / preview-light-hero.png（1280×889）、preview-projects.jpg（1280×2059，8 卡全览，照片多故转 JPEG q88 控制体积）、preview-repos.png（1280×923，17 行清单），README 顶部「预览截图」区块内嵌

@@ -298,14 +298,8 @@ footer {
 /* 导航光标 */
 .brand .cur { display:inline-block; width:8px; height:1em; background:var(--green); vertical-align:-0.15em; margin-left:2px; animation: blink 1s steps(1) infinite; }
 
-/* 终端卡 · 悬停扫线（CRT 扫描带） */
-.term::after {
-  content:""; position:absolute; left:0; right:0; top:-90px; height:70px;
-  background:linear-gradient(180deg, transparent, var(--green-soft) 45%, var(--green-soft) 55%, transparent);
-  opacity:0; pointer-events:none; z-index:2;
-}
-.term:hover::after { opacity:1; animation:sweep 1.15s linear infinite; }
-@keyframes sweep { from { top:-90px; } to { top:110%; } }
+/* 终端卡 · 悬停扫线已移除：鼠标停在卡片区滚动时，卡片从光标下滑过会反复触发
+   :hover，1.15s 无限循环的扫线看起来像整页不停刷新的黑带（2026-12-03 用户反馈） */
 
 /* 开机日志 / 打印行（由 JS 注入，JS 失效时不影响内容显示） */
 .jsboot { opacity:0; transform:translateX(-6px); transition:opacity .4s ease, transform .4s ease; }
