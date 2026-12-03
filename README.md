@@ -4,6 +4,20 @@ Rocky（GitHub [@xwmy13141314](https://github.com/xwmy13141314)）的个人作�
 
 **线上地址：** https://xwmy13141314.github.io/
 
+## 预览截图
+
+| 暗色首屏 | 亮色首屏 |
+|---|---|
+| ![暗色首屏](docs/screenshots/preview-dark-hero.png) | ![亮色首屏](docs/screenshots/preview-light-hero.png) |
+
+**精选项目**（8 张卡片，含两个新项目的真实界面截图）：
+
+![精选项目](docs/screenshots/preview-projects.jpg)
+
+**全部项目清单**（终端表格，17 行）：
+
+![全部项目清单](docs/screenshots/preview-repos.png)
+
 ## 内容结构
 
 | 区块 | 内容 |

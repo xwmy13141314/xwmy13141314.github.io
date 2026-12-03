@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-03 · README 增加预览截图
+
+- 新增 `docs/screenshots/`：preview-dark-hero.png / preview-light-hero.png（1280×889）、preview-projects.jpg（1280×2059，8 卡全览，照片多故转 JPEG q88 控制体积）、preview-repos.png（1280×923，17 行清单），README 顶部「预览截图」区块内嵌
+- 截图管线（无头 Edge + 内置 Python Pillow，全程可复现）：
+  - Edge 无头截图需 danger-full-access + `--disable-crashpad`（沙箱内 crashpad 无法启动）；`--force-prefers-reduced-motion` 让动效静态呈现终态
+  - 制图副本 `_shot_dark/_light.html`（临时、不入库）：锁定主题（改 getItem 返回值）、countUp 直接写终态（无头虚拟时钟使 rAF 时间戳早于 performance.now，会产生负数中间帧 "-9"）、注入 `?goto=` 锚点与 `__offsets`（--dump-dom 读出各区块真实 offsetTop，实测 projects=1238 / skills=3554 / repos=4511 / contact=5549）
+  - 教训：副本必须放在仓库目录内（assets 相对路径才通）；超高窗口 1440×8000 整页一次渲染后按 offsetTop 裁切，比 scrollTo 滚动定位可靠（虚拟时钟下滚动落点会漂）
+
 ## 2026-12-03 · 控制台风格改版 + 内容更新（已上线，commit fe6a9dd）
 
 ### 上线记录
