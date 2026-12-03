@@ -1,0 +1,39 @@
+# CHANGELOG
+
+## 2026-12-02 · 控制台风格改版 + 内容更新（未发布，待确认后 push）
+
+### 改了什么
+- 二轮补充（用户要求增加动态效果，2026-12-03）：
+  - 关于我画像卡「开机日志」：进入视口后 `profile` 各行逐条亮起（160ms 起步、每行 +230ms）
+  - 「全部项目」清单逐行打印（每行 +55ms，像 `ls` 输出刷屏）
+  - 联系区 `ping rocky` 实时滚动：icmp_seq 递增、ttl/time 抖动，1.2s/包，离开视口自动暂停（IntersectionObserver 门控）
+  - 导航品牌位闪烁光标；终端卡 hover CRT 扫线（绿色渐变带循环下扫）
+  - 无障碍：以上全部尊重 `prefers-reduced-motion`（直接静态呈现）；`.jsboot/.jsprint` 隐藏态由 JS 注入，JS 失效不影响内容显示；`#pingLog` 固定 min-height 防跳版
+  - 验证：静态自检 PASS + `node --check` 内联 JS 语法 OK
+  - 数字滚动调慢（用户反馈「跳动太快没看到就跳完」）：时长 900ms → 1900ms，进入视口后 350ms 起跳、四个数字依次错开 200ms
+  - Hero 打字机重做（用户反馈终端「像静态的」）：提示符与输出全部逐字符打出（提示符 65ms/字符、输出 26ms/字符），输出按片段渐进渲染（保留琥珀/绿色高亮），行间 720ms、整段循环停 6500ms
+  - 打字机移除 `prefers-reduced-motion` 降级（用户系统开了「减少动态效果」导致永远静态直出、看不到打字）；其余动效（开机日志/逐行打印/ping/扫线）保留该降级；数字滚动本来就不降级
+- `index.html` 全量重写（794 行，41KB）：
+  - 风格：样张 A「工程控制台」——等宽字体、终端窗口卡（●●● 标题栏）、网格底纹、`$` 提示符/`//` 注释装饰。
+  - 新增亮色/暗色主题切换：导航 `◐` 按钮，`localStorage('rocky-theme')` 记忆，首访跟随系统 `prefers-color-scheme`，默认暗色，`<head>` 内联脚本防首帧闪烁；CSS 自定义属性双令牌组。
+  - Hero 改为打字机终端（4 行循环，`prefers-reduced-motion` 时整段直出），新增 4 项数据统计。
+- 内容更新：
+  - 新增精选项目 2 个：**录音转写工作台**（recording-transcript-workbench，真实截图 `assets/recording-workbench.png`，来自其 docs/screenshot.png）、**桌面世界**（deskworlds-windows，封面 `assets/deskworlds.jpg`，由其 docs/images/worlds/koiscape.png 压缩为 1280×800 JPEG q82）。
+  - 精选扩为 8 个（原 6 个保留：跨域迁移脑暴★10、墨签 InkPad、VoC、水镜进化、职迹、AI 试衣实验室）。
+  - 统计区更新：16+ 开源仓库 / 10 年跑者 ≈1 万 km / **深圳十峰 10/10 全部登顶**（用户 2026-12-02 明确放开此条位置红线）/ 3 期训练营连读。
+  - 「全部项目」清单扩为 17 个仓库（新增 recording-transcript-workbench、deskworlds-windows、Personal-Work-Blackbox、cross-domain-brainstorm、inkpad、six-hats-deep-review、voc-platform、ai-tryon-lab、watermirror-desktop、superpowers-enhanced）。
+  - 关于我引言补充山野/十峰一句；删除原版「跨境电商」字样（更稳妥）。
+- `README.md` 同步新结构、主题机制、技术点。
+- 新增图片资产：`assets/recording-workbench.png` (84KB)、`assets/deskworlds.jpg` (63KB)。
+
+### 为什么
+- 用户 2026-12-02 拍板：从 3 张风格样张中选样张 A（科技感最强），并要求亮/暗双主题切换。
+- 11 月两个新项目（录音转写工作台、桌面世界）未收录，需补充最新内容。
+
+### 遇到的问题与解法
+- 本沙箱内 curl(schannel)/Invoke-WebRequest 出网全挂：git 需 `-c http.sslBackend=openssl`，HTTP 下载用内置 Python（自带 OpenSSL）经 raw.githubusercontent.com 完成。
+- 子进程写工作区被沙箱拦截：图片资产用一次 danger-full-access 授权的 Python（Pillow 压缩）写入；$env:TEMP 每次调用会话目录不同，脚本路径用绝对路径传递。
+- deskworlds 仓库 depth-1 完整克隆失败（invalid index-pack output），改为逐文件 raw 下载所需场景图。
+
+### 下一步
+- 用户本地预览新站 → 确认后 `git add -A && git commit && git push` 上线（push 需在工作区写 .git，同样要走授权）。
