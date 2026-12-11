@@ -15,6 +15,8 @@
 (function(){
   var t = null;
   try { t = localStorage.getItem('rocky-theme'); } catch(e) {}
+  var q = new URLSearchParams(location.search).get('theme'); /* ?theme=light/dark 直接预览 */
+  if (q === 'light' || q === 'dark') t = q;
   if (t !== 'light' && t !== 'dark') {
     t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
@@ -41,6 +43,7 @@
   --amber-soft: rgba(240,180,90,.14);
   --red: #e06c5f;
   --shadow: rgba(0,0,0,.45);
+  --sheen: rgba(61,220,142,.10);
 }
 html[data-theme="light"] {
   color-scheme: light;
@@ -60,6 +63,7 @@ html[data-theme="light"] {
   --amber-soft: rgba(168,107,18,.12);
   --red: #b23c2e;
   --shadow: rgba(30,50,40,.10);
+  --sheen: rgba(13,122,76,.07);
 }
 
 * { margin:0; padding:0; box-sizing:border-box; }
@@ -148,7 +152,43 @@ section.block { padding: 96px 0 20px; }
 .term-body { padding: 20px; }
 
 /* ============ Hero ============ */
-.hero { padding: 132px 0 56px; position:relative; z-index:1; }
+.hero { padding: 132px 0 56px; position:relative; z-index:1; overflow:hidden; }
+#terrain, #gl { position:absolute; inset:0; z-index:0; pointer-events:none;
+  -webkit-mask-image:linear-gradient(180deg, #000 78%, transparent 100%);
+  mask-image:linear-gradient(180deg, #000 78%, transparent 100%); }
+#gl { display:none; }
+.hero .container { position:relative; z-index:2; }
+
+/* ==== Hero 山野地形画布（three.js 真 3D 优先，降级手写 2D 线框） ==== */
+
+/* ==== 鼠标跟随光晕（全站；触屏/减动效不启用） ==== */
+#cursorGlow { position:fixed; left:0; top:0; width:480px; height:480px; z-index:40;
+  pointer-events:none; border-radius:50%; opacity:0; transition:opacity .4s;
+  background:radial-gradient(circle, rgba(61,220,142,.13) 0%, transparent 62%);
+  mix-blend-mode:screen; will-change:transform; }
+html[data-theme="light"] #cursorGlow { mix-blend-mode:normal;
+  background:radial-gradient(circle, rgba(13,122,76,.07) 0%, transparent 62%); }
+
+/* ==== 翻转入场（一次性；JS 失效时由兜底逻辑直出） ==== */
+.flip { opacity:0; transform:perspective(900px) rotateX(-18deg) translateY(26px) scale(.985); }
+.flip.in { opacity:1; transform:none;
+  transition:opacity .85s ease, transform .85s cubic-bezier(.16,.84,.28,1); transition-delay:var(--d,0ms); }
+
+/* ==== 悬停 3D 倾斜 v2（±8° + 光泽跟随鼠标 + 阴影加深；仅精确指针） ==== */
+.tilt { transition:transform .18s ease-out, box-shadow .35s ease; transform-style:preserve-3d;
+  will-change:transform; cursor:default; position:relative; }
+.tilt:hover { box-shadow:0 24px 64px var(--shadow); }
+.tilt::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:radial-gradient(460px circle at var(--mx,50%) var(--my,40%), var(--sheen), transparent 55%);
+  opacity:0; transition:opacity .35s ease; }
+.tilt:hover::after { opacity:1; }
+.tilt .term-bar { transform:translateZ(34px); }
+.tilt .term-body { transform:translateZ(18px); }
+@media (prefers-reduced-motion: reduce) {
+  .flip { opacity:1; transform:none; transition:none; }
+  .tilt { transition:none; }
+  .tilt::after { display:none; }
+}
 .hero-grid { display:grid; grid-template-columns: 1.05fr .95fr; gap:44px; align-items:center; }
 .hero h1 {
   font-size: clamp(30px, 4.6vw, 52px);
@@ -350,6 +390,7 @@ footer {
 
 <!-- ================= Hero ================= -->
 <section class="hero" id="top">
+  <canvas id="terrain"></canvas><canvas id="gl"></canvas>
   <div class="container hero-grid">
     <div>
       <h1>做 AI 时代<br>真正能用的<br><span class="hl">工具与产品</span></h1>
@@ -360,7 +401,7 @@ footer {
       </div>
     </div>
 
-    <div class="hero-term term">
+    <div class="hero-term term tilt flip" style="--d:120ms">
       <div class="term-bar">
         <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
         <span class="term-title">rocky@dev: ~/intro — zsh</span>
@@ -720,6 +761,7 @@ footer {
   </footer>
 </section>
 
+<script src="assets/vendor/three.min.js"></script>
 <script>
 /* ---------- 主题切换 ---------- */
 (function(){
@@ -796,7 +838,7 @@ document.querySelectorAll('.proj-grid,.skill-grid').forEach(function(g){
 function countUp(el){
   var to = +el.dataset.to, dur = 1900, t0 = performance.now();
   (function f(t){
-    var p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+    var p = Math.max(0, Math.min(1, (t - t0) / dur)), e = 1 - Math.pow(1 - p, 3);
     el.textContent = Math.round(to * e);
     if (p < 1) requestAnimationFrame(f);
   })(t0);
@@ -894,6 +936,402 @@ addEventListener('scroll', function(){
       if (visible) { render(); start(); } else { stop(); }
     });
   }, { threshold: .15 }).observe(log);
+})();
+
+/* ---------- 翻转入场（IO + 双兜底） ---------- */
+(function(){
+  var els = document.querySelectorAll('.flip');
+  function showAll(){ els.forEach(function(e){ e.classList.add('in'); }); }
+  if (!('IntersectionObserver' in window)) { showAll(); return; }
+  var fired = false;
+  var io = new IntersectionObserver(function(es){
+    es.forEach(function(e){ if (e.isIntersecting) { fired = true; e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { threshold:.18 });
+  els.forEach(function(e){ io.observe(e); });
+  setTimeout(function(){ if (!fired) showAll(); }, 1200);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) showAll();
+})();
+
+/* ---------- 悬停 3D 倾斜 v2（±8° + 光泽坐标 + 微放大；仅精确指针） ---------- */
+(function(){
+  if (!matchMedia('(hover:hover) and (pointer:fine)').matches) return;
+  document.querySelectorAll('.tilt').forEach(function(card){
+    var raf = null, nx = 0, ny = 0, px = 50, py = 40, MAX = 8;
+    function apply(){
+      raf = null;
+      card.style.transform = 'perspective(900px) rotateY(' + (nx*MAX).toFixed(2) + 'deg) rotateX(' +
+        (-ny*MAX).toFixed(2) + 'deg) scale(' + (1 + (Math.abs(nx)+Math.abs(ny))*0.008).toFixed(3) + ')';
+    }
+    card.addEventListener('mousemove', function(e){
+      var r = card.getBoundingClientRect();
+      nx = ((e.clientX - r.left) / r.width  - .5) * 2;
+      ny = ((e.clientY - r.top)  / r.height - .5) * 2;
+      px = ((e.clientX - r.left) / r.width  * 100).toFixed(1);
+      py = ((e.clientY - r.top)  / r.height * 100).toFixed(1);
+      card.style.setProperty('--mx', px + '%');
+      card.style.setProperty('--my', py + '%');
+      if (!raf) raf = requestAnimationFrame(apply);
+    });
+    card.addEventListener('mouseleave', function(){
+      if (raf) { cancelAnimationFrame(raf); raf = null; }
+      card.style.transform = '';
+    });
+  });
+})();
+
+/* ---------- 鼠标跟随光晕（缓动拖尾；仅精确指针且非 reduce） ---------- */
+(function(){
+  if (!matchMedia('(hover:hover) and (pointer:fine)').matches) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var g = document.createElement('div');
+  g.id = 'cursorGlow';
+  document.body.appendChild(g);
+  var x = innerWidth/2, y = innerHeight/2, tx = x, ty = y, raf = null;
+  function loop(){
+    raf = null;
+    x += (tx - x) * 0.16;
+    y += (ty - y) * 0.16;
+    g.style.transform = 'translate3d(' + (x - 240).toFixed(1) + 'px,' + (y - 240).toFixed(1) + 'px,0)';
+    if (Math.abs(tx - x) > 0.5 || Math.abs(ty - y) > 0.5) raf = requestAnimationFrame(loop);
+  }
+  addEventListener('mousemove', function(e){
+    tx = e.clientX; ty = e.clientY;
+    g.style.opacity = '1';
+    if (!raf) raf = requestAnimationFrame(loop);
+  }, { passive: true });
+  document.addEventListener('mouseleave', function(){ g.style.opacity = '0'; });
+})();
+
+/* ---------- Hero 山野地形（优先 three.js 真 3D，WebGL 不可用自动降级 2D 线框） ---------- */
+function init2D(){
+  var cv = document.getElementById('terrain');
+  if (!cv) return;
+  var ctx = cv.getContext('2d');
+  var hero = document.querySelector('.hero');
+  var COLS = 110, ROWS = 26, ZNEAR = 240, ZFAR = 2200, FL = 640, CAMZ = 160, CAMH = 130;
+  var t = 0, last = 0, running = false, raf = 0;
+  var camX = 0, camXT = 0, W = 0, H = 0, dpr = 1;
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* 星空（固定伪随机种子，亮色主题不画） */
+  var stars = [];
+  (function(){ var s = 7; function rnd(){ s = (s*16807) % 2147483647; return s/2147483647; }
+    for (var i = 0; i < 110; i++) stars.push([rnd(), rnd()*0.40, .25 + rnd()*.65, rnd()*6.28]); })();
+
+  function resize(){
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    W = hero.clientWidth; H = hero.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function h(x, z, tt){
+    var base = 36 * Math.sin(x*0.0042 + tt*0.9) * Math.sin(z*0.0031 - tt*0.6)
+             + 22 * Math.sin(x*0.0016 - tt*0.4) * Math.cos(z*0.0052 + tt*0.35)
+             + 10 * Math.sin((x+z)*0.008 + tt*1.3);
+    var dx = (x - 60)/520,  dz = (z - 1500)/420;   // 远处中央主峰
+    var dx2 = (x + 640)/460, dz2 = (z - 1800)/380; // 左侧远峰
+    return base + 205*Math.exp(-(dx*dx + dz*dz)) + 125*Math.exp(-(dx2*dx2 + dz2*dz2));
+  }
+  function palette(){
+    var dark = document.documentElement.dataset.theme !== 'light';
+    return dark
+      ? { near:[61,220,142],  far:[24,84,60],    aNear:.9, aFar:.10, star:1, sun:0,
+          sweep:[61,220,142], haloA:.28, haloW:3.2, wBase:.7,  colA:.45 }
+      : { near:[8,82,50],     far:[148,172,157], aNear:.8, aFar:.12, star:0, sun:1,
+          sweep:[168,107,18], haloA:.10, haloW:2,   wBase:.95, colA:.5 };
+  }
+  function mix(a, b, k){
+    return [ a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k, a[2]+(b[2]-a[2])*k ];
+  }
+  function computePts(spanX, cx, cy){
+    var pts = [];
+    for (var r = 0; r < ROWS; r++){
+      var z = ZNEAR + (ZFAR - ZNEAR) * (r / (ROWS - 1));
+      var d = z + CAMZ, yBase = cy + (CAMH * FL) / d, row = [];
+      for (var i = 0; i < COLS; i++){
+        var x = -spanX/2 + spanX * (i/(COLS-1));
+        row.push([ cx + (x - camX) * FL / d, yBase - (h(x + camX*6, z, t) * FL) / d ]);
+      }
+      pts.push(row);
+    }
+    return pts;
+  }
+  function draw(){
+    ctx.clearRect(0, 0, W, H);
+    var c = palette(), cx = W/2, cy = H*0.44;
+    var spanX = Math.max(1500, W * 2.2);
+
+    /* 晨光晕（仅亮色）：地平线上一轮淡琥珀光 */
+    if (c.sun){
+      var hy = cy + (CAMH * FL) / (ZFAR + CAMZ);
+      var sx = cx + camX*0.4, sy = hy - 60;
+      var g = ctx.createRadialGradient(sx, sy, 0, sx, sy, 240);
+      g.addColorStop(0, 'rgba(240,180,90,.06)');
+      g.addColorStop(0.55, 'rgba(240,180,90,.02)');
+      g.addColorStop(1, 'rgba(240,180,90,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+
+    /* 星空（仅暗色） */
+    if (c.star){
+      for (var k = 0; k < stars.length; k++){
+        var st = stars[k];
+        ctx.fillStyle = 'rgba(217,230,222,' + (st[2]*(0.45 + 0.4*Math.sin(t*0.7 + st[3]))).toFixed(3) + ')';
+        ctx.fillRect(st[0]*W, st[1]*H, 1.2, 1.2);
+      }
+    }
+
+    var pts = computePts(spanX, cx, cy);
+    var sweep = (t / 6.5) % 1.3;                    // 扫描波：近 → 远周期行进
+    function rowStyle(r){
+      var rn = r/(ROWS-1);
+      var boost = Math.exp(-Math.pow(rn - sweep, 2)/0.004) * 1.8;
+      var a = c.aFar + (c.aNear - c.aFar) * Math.pow(1 - rn, 1.35);
+      return { a: Math.min(1, a*(1 + boost*1.4)), w: c.wBase + boost*1.3, boost: boost,
+               col: boost > 0.25 ? c.sweep : mix(c.far, c.near, Math.pow(1 - rn, 1.2)) };
+    }
+    function strokeRow(r, s){
+      var row = pts[r];
+      ctx.beginPath(); ctx.moveTo(row[0][0], row[0][1]);
+      for (var i = 1; i < COLS; i++) ctx.lineTo(row[i][0], row[i][1]);
+      if (s.boost > 0.25){                          /* 扫描行：先画宽光晕再画亮线 */
+        ctx.strokeStyle = rgba(s.col, s.a * c.haloA);
+        ctx.lineWidth = s.w + c.haloW; ctx.stroke();
+      }
+      ctx.strokeStyle = rgba(s.col, s.a);
+      ctx.lineWidth = s.w; ctx.stroke();
+    }
+    function rgba(col, a){
+      return 'rgba(' + Math.round(col[0]) + ',' + Math.round(col[1]) + ',' + Math.round(col[2]) + ',' + a.toFixed(3) + ')';
+    }
+
+    /* 纵向网格线（每 3 列一条，远→近） */
+    var colCol = mix(c.far, c.near, 0.5);
+    for (var i = 0; i < COLS; i += 3){
+      ctx.beginPath();
+      for (var r = 0; r < ROWS; r++){
+        var p = pts[r][i];
+        r === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]);
+      }
+      ctx.strokeStyle = rgba(colCol, (c.aNear + c.aFar)/2 * c.colA);
+      ctx.lineWidth = 0.55; ctx.stroke();
+    }
+    /* 横向线：远 → 近 逐行描（近行覆盖在上） */
+    for (var r = ROWS - 1; r >= 0; r--) strokeRow(r, rowStyle(r));
+  }
+  function frame(now){
+    raf = 0;
+    var dt = last ? Math.min(0.05, (now - last)/1000) : 0.016;
+    last = now;
+    t += dt * 0.55;
+    camX += (camXT - camX) * 0.06;
+    draw();
+    if (running) raf = requestAnimationFrame(frame);
+  }
+  function start(){ if (!running && !raf){ running = true; last = 0; raf = requestAnimationFrame(frame); } }
+  function stop(){ running = false; if (raf){ cancelAnimationFrame(raf); raf = 0; } }
+
+  resize(); draw();
+  addEventListener('resize', function(){ resize(); if (!running) draw(); });
+  document.addEventListener('visibilitychange', function(){ document.hidden ? stop() : (heroInView && start()); });
+  hero.addEventListener('mousemove', function(e){ camXT = ((e.clientX / innerWidth) - .5) * 90; });
+  var heroInView = true;
+  if ('IntersectionObserver' in window){
+    new IntersectionObserver(function(es){
+      heroInView = es[0].isIntersecting;
+      heroInView && !document.hidden ? start() : stop();
+    }, { threshold: 0 }).observe(hero);
+  }
+  if (!reduce) start();
+}
+
+/* ---------- three.js 真 3D 地形：GPU 顶点位移 + 雾化景深 + 扫描波 + 萤火虫粒子 + 相机视差漂移 ---------- */
+function init3D(){
+  var canvas = document.getElementById('gl');
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(52, 1, 0.1, 2000);
+  camera.position.set(0, 126, 200);
+
+  var WSPAN = 1100, DSPAN = 560;
+  var geo = new THREE.PlaneGeometry(WSPAN, DSPAN, 168, 88);
+  geo.rotateX(-Math.PI / 2);
+
+  var U = {
+    uTime:  { value: 0 },
+    uSweep: { value: 0.35 },
+    uNear:  { value: new THREE.Color(0x3ddc8e) },
+    uFar:   { value: new THREE.Color(0x18543c) },
+    uGold:  { value: new THREE.Color(0x7dfab0) },
+    uFog:   { value: new THREE.Color(0x0a0f0d) },
+    uLight: { value: 0 },
+    uCursor:   { value: new THREE.Vector2(0, -120) },
+    uCursorStr:{ value: 0 }
+  };
+  var mat = new THREE.ShaderMaterial({
+    uniforms: U, wireframe: true, transparent: true,
+    defines: { HALFD: '280.0', SPAND: '560.0' },
+    vertexShader: [
+      'uniform float uTime;',
+      'uniform vec2 uCursor; uniform float uCursorStr;',
+      'varying float vH; varying float vDist; varying float vRn; varying float vB;',
+      'float terr(vec2 p, float t){',
+      '  return 26.0*sin(p.x*0.012 + t*0.9)*sin(p.y*0.009 - t*0.6)',
+      '       + 15.0*sin(p.x*0.0045 - t*0.4)*cos(p.y*0.015 + t*0.35)',
+      '       + 7.0*sin((p.x+p.y)*0.02 + t*1.3);',
+      '}',
+      'void main(){',
+      '  vec3 pos = position;',
+      '  float t = uTime;',
+      '  float hgt = terr(pos.xz, t);',
+      '  hgt += 62.0*exp(-pow(length(pos.xz - vec2(-40.0,-150.0))/150.0, 2.0));',
+      '  hgt += 40.0*exp(-pow(length(pos.xz - vec2(280.0,-200.0))/120.0, 2.0));',
+      '  float bump = uCursorStr * 30.0 * exp(-pow(length(pos.xz - uCursor)/70.0, 2.0));',
+      '  pos.y += hgt + bump;',
+      '  vH = hgt; vB = bump/30.0;',
+      '  vRn = clamp((HALFD - pos.z)/SPAND, 0.0, 1.0);',
+      '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
+      '  vDist = -mv.z;',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform vec3 uNear; uniform vec3 uFar; uniform vec3 uGold; uniform vec3 uFog;',
+      'uniform float uSweep; uniform float uLight;',
+      'varying float vH; varying float vDist; varying float vRn; varying float vB;',
+      'void main(){',
+      '  vec3 col = mix(uFar, uNear, pow(1.0 - vRn, 1.2));',
+      '  col += uNear * clamp(vH/150.0, 0.0, 0.35);',
+      '  col += uNear * clamp(vB, 0.0, 1.0) * 0.5;',
+      '  float sw = exp(-pow(vRn - uSweep, 2.0)*700.0);',
+      '  col = mix(col, uGold, sw*0.9);',
+      '  float fog = smoothstep(200.0, 760.0, vDist);',
+      '  col = mix(col, uFog, fog);',
+      '  gl_FragColor = vec4(col, (1.0 - fog*0.9) * (uLight > 0.5 ? 0.8 : 0.9));',
+      '}'
+    ].join('\n')
+  });
+  var mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = -16;
+  scene.add(mesh);
+
+  /* 萤火虫粒子层 */
+  var PN = 320;
+  var parr = new Float32Array(PN*3), pseed = new Float32Array(PN), baseY = new Float32Array(PN);
+  for (var i = 0; i < PN; i++){
+    parr[i*3]   = (Math.random() - 0.5) * WSPAN * 0.9;
+    baseY[i] = parr[i*3+1] = 20 + Math.random()*60;
+    parr[i*3+2] = -280 + Math.random()*240;
+    pseed[i] = Math.random()*6.28;
+  }
+  var pgeo = new THREE.BufferGeometry();
+  pgeo.setAttribute('position', new THREE.BufferAttribute(parr, 3));
+  var pmat = new THREE.PointsMaterial({ color: 0x3ddc8e, size: 1.7, sizeAttenuation: true,
+    transparent: true, opacity: 0.6, depthWrite: false });
+  scene.add(new THREE.Points(pgeo, pmat));
+
+  var isLight = null;
+  function applyTheme(){
+    var light = document.documentElement.dataset.theme === 'light';
+    isLight = light;
+    U.uLight.value = light ? 1 : 0;
+    if (light){
+      U.uNear.value.set(0x0a5c38); U.uFar.value.set(0x94ac9d); U.uGold.value.set(0xa86b12);
+      U.uFog.value.set(0xeef2ee);
+      pmat.color.set(0x1c4d36); pmat.opacity = 0.4; pmat.blending = THREE.NormalBlending;
+    } else {
+      U.uNear.value.set(0x3ddc8e); U.uFar.value.set(0x18543c); U.uGold.value.set(0x7dfab0);
+      U.uFog.value.set(0x0a0f0d);
+      pmat.color.set(0x3ddc8e); pmat.opacity = 0.75; pmat.blending = THREE.AdditiveBlending;
+    }
+    pmat.needsUpdate = true;
+  }
+
+  var hero = document.querySelector('.hero');
+  var mx = 0, my = 0, t = 0, last = 0, raf = 0, running = false, heroInView = true;
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var curTarget = new THREE.Vector2(0, -120), curStrT = 0;
+  var ray = new THREE.Vector3();
+  hero.addEventListener('mousemove', function(e){
+    mx = (e.clientX/innerWidth - .5) * 2;
+    my = (e.clientY/innerHeight - .5) * 2;
+    /* 射线求交：把光标投到地形基准面（y=-16），山在该处隆起 */
+    var rc = hero.getBoundingClientRect();
+    ray.set(((e.clientX - rc.left)/rc.width)*2 - 1, -(((e.clientY - rc.top)/rc.height)*2 - 1), 0.5);
+    ray.unproject(camera);
+    ray.sub(camera.position).normalize();
+    var tHit = (-16 - camera.position.y) / ray.y;
+    if (tHit > 0 && isFinite(tHit)){
+      var px = camera.position.x + ray.x*tHit;
+      var pz = camera.position.z + ray.z*tHit;
+      if (Math.abs(px) < WSPAN/2 && Math.abs(pz) < DSPAN/2){
+        curTarget.set(px, pz);
+        curStrT = 1;
+        return;
+      }
+    }
+    curStrT = 0;
+  });
+  hero.addEventListener('mouseleave', function(){ curStrT = 0; });
+  function resize(){
+    var w = hero.clientWidth, h = hero.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+  }
+  function frame(now){
+    raf = 0;
+    var dt = last ? Math.min(0.05, (now - last)/1000) : 0.016;
+    last = now;
+    t += dt * 0.55;
+    U.uTime.value = t;
+    U.uSweep.value = (t / 6.5) % 1.3;
+    var light = document.documentElement.dataset.theme === 'light';
+    if (light !== isLight) applyTheme();
+    U.uCursor.value.lerp(curTarget, 0.12);
+    U.uCursorStr.value += (curStrT - U.uCursorStr.value) * 0.08;
+    var tx = mx*36 + Math.sin(t*0.12)*10;          // 鼠标视差 + 无操作时缓慢电影感漂移
+    var ty = 126 + my*8;
+    camera.position.x += (tx - camera.position.x) * 0.05;
+    camera.position.y += (ty - camera.position.y) * 0.05;
+    camera.lookAt(0, -10, -280);
+    for (var i = 0; i < PN; i++) parr[i*3+1] = baseY[i] + Math.sin(t*0.7 + pseed[i]) * 4;
+    pgeo.attributes.position.needsUpdate = true;
+    renderer.render(scene, camera);
+    if (running) raf = requestAnimationFrame(frame);
+  }
+  function start(){ if (!running && !raf){ running = true; last = 0; raf = requestAnimationFrame(frame); } }
+  function stop(){ running = false; if (raf){ cancelAnimationFrame(raf); raf = 0; } }
+
+  applyTheme(); resize();
+  camera.lookAt(0, -10, -280);
+  renderer.render(scene, camera);                  // 首帧（reduce=on 时保持静态场景）
+  addEventListener('resize', function(){ resize(); if (!running) renderer.render(scene, camera); });
+  document.addEventListener('visibilitychange', function(){ document.hidden ? stop() : (heroInView && start()); });
+  if ('IntersectionObserver' in window){
+    new IntersectionObserver(function(es){
+      heroInView = es[0].isIntersecting;
+      heroInView && !document.hidden ? start() : stop();
+    }, { threshold: 0 }).observe(hero);
+  }
+  if (!reduce) start();
+}
+
+function webglOK(){
+  try {
+    var c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl')));
+  } catch (e) { return false; }
+}
+(function(){
+  if (typeof THREE !== 'undefined' && webglOK()){
+    document.getElementById('terrain').style.display = 'none';
+    document.getElementById('gl').style.display = 'block';
+    init3D();
+  } else {
+    init2D();                                      // WebGL/库加载失败 → 降级手写 2D 线框
+  }
 })();
 </script>
 </body>
